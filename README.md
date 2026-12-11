@@ -32,7 +32,7 @@ This project demonstrates an end-to-end classical ML workflow—from loading and
 - **8×8 Grayscale Pixel Representation:** Flattens 8×8 digit image matrices into 64-dimensional numerical feature vectors on a `0–16` pixel intensity scale.
 - **Multi-Model Comparison:** Implements three distinct classifiers (`DecisionTreeClassifier`, Linear `SVC`, and RBF `SVC`) trained and tested on identical stratified data splits.
 - **Pre-Trained `.joblib` Artifacts:** Exports all three fitted models (`decision_tree_model.joblib`, `linear_svm_model.joblib`, and `rbf_svm_model.joblib`) for zero-retraining inference.
-- **Standalone Python Inference:** Simple `joblib.load()` workflow to test predictions on sample digits from `scikit-learn` or custom 8×8 pixel grids.
+- **Standalone Python Inference:** Simple `joblib.load()` workflow to test predictions on sample digits from `scikit-learn` or external digit image files (`.png`, `.jpg`).
 
 ---
 
@@ -175,18 +175,19 @@ Open `model.ipynb`, `model_linear_svm.ipynb`, or `model_rbf_svm.ipynb` in the br
 
 ### 4. Running Standalone Inference (Python Example)
 
-Save and run the following script from the repository root to load a pre-trained `.joblib` model and run predictions on both a `load_digits()` sample and a custom 8×8 pixel grid:
+Save and run the following script from the repository root to load a pre-trained `.joblib` model and run predictions on both a `load_digits()` sample and a custom digit image file (`.png` / `.jpg`):
 
 ```python
 import joblib
 import numpy as np
+from PIL import Image
 from sklearn.datasets import load_digits
 
 # Load the saved RBF SVM model
 # Swap to "linear_svm_model.joblib" or "decision_tree_model.joblib" to compare models
 model = joblib.load("rbf_svm_model.joblib")
 
-# 1. Test on a sample digit from scikit-learn's digits dataset
+# 1. Quick sanity check on a sample digit from scikit-learn's digits dataset
 digits = load_digits()
 sample_image = digits.images[0]        # Shape: (8, 8), pixel values in 0..16
 true_label = digits.target[0]
@@ -195,21 +196,31 @@ sample_features = sample_image.reshape(1, 64)
 predicted_digit = model.predict(sample_features)[0]
 print(f"Dataset Sample -> True Label: {true_label} | Predicted Digit: {predicted_digit}")
 
-# 2. Test on a custom 8x8 grayscale digit grid (0 = background, 16 = ink)
-custom_digit_8x8 = np.array([
-    [ 0,  0,  5, 13,  9,  1,  0,  0],
-    [ 0,  0, 13, 15, 10, 15,  5,  0],
-    [ 0,  3, 15,  2,  0, 11,  8,  0],
-    [ 0,  4, 12,  0,  0,  8,  8,  0],
-    [ 0,  5,  8,  0,  0,  9,  8,  0],
-    [ 0,  4, 11,  0,  1, 12,  7,  0],
-    [ 0,  2, 14,  5, 10, 12,  0,  0],
-    [ 0,  0,  6, 13, 10,  0,  0,  0],
-], dtype=float)
 
-custom_features = custom_digit_8x8.reshape(1, 64)
-custom_prediction = model.predict(custom_features)[0]
-print(f"Custom 8x8 Grid -> Predicted Digit: {custom_prediction}")
+# 2. Predict from an external handwritten digit image (.png / .jpg)
+def predict_digit_from_image(image_path: str, model) -> int:
+    # Convert to grayscale and resize to 8x8 to match training dimensions
+    img = np.array(
+        Image.open(image_path).convert("L").resize((8, 8), Image.Resampling.LANCZOS),
+        dtype=float,
+    )
+
+    # Auto-invert if background is bright (e.g., black ink on white paper)
+    if img.mean() > 127:
+        img = 255.0 - img
+
+    # Scale pixel intensities to the 0-16 range expected by the model
+    if img.max() > 0:
+        img = (img / img.max()) * 16.0
+
+    # Flatten to (1, 64) and predict
+    return int(model.predict(img.reshape(1, 64))[0])
+
+
+# Example usage with a local image file
+image_path = "sample_digit.png"
+custom_prediction = predict_digit_from_image(image_path, model)
+print(f"Image File ({image_path}) -> Predicted Digit: {custom_prediction}")
 ```
 
 ---
@@ -217,7 +228,7 @@ print(f"Custom 8x8 Grid -> Predicted Digit: {custom_prediction}")
 ## Limitations & Future Improvements
 
 - **Low Spatial Resolution:** The 8×8 (64-pixel) representation loses fine stroke detail compared to higher-resolution benchmarks such as 28×28 MNIST.
-- **Preprocessing Sensitivity for Custom Inputs:** External hand-drawn images must be centered, grayscale-converted, resized to 8×8, inverted if needed (white digit on black background), and scaled to the `0–16` range before inference.
+- **Preprocessing Sensitivity for Custom Inputs:** While the inference helper handles resizing, auto-inversion, and `0–16` scaling automatically, best accuracy still requires the digit to be roughly centered with high contrast (e.g., dark ink on a plain white background).
 - **Potential Extensions:**
   - Add a lightweight web or desktop drawing canvas (e.g., Gradio, Streamlit, or Tkinter) with automatic centering and bounding-box normalization.
   - Experiment with feature engineering such as Histogram of Oriented Gradients (HOG) or hyperparameter tuning via `GridSearchCV`.
